@@ -1,0 +1,974 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard - Taxi Driver Monitoring</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.js"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #f8fafc;
+            min-height: 100vh;
+            color: #1e293b;
+            line-height: 1.6;
+        }
+
+        .dashboard-wrapper {
+            display: flex;
+            min-height: 100vh;
+        }
+
+        /* Sidebar */
+        .sidebar {
+            width: 200px;
+            background: linear-gradient(180deg, #1e293b 0%, #334155 100%);
+            color: white;
+            padding: 30px 0;
+            position: fixed;
+            height: 100vh;
+            left: 0;
+            top: 0;
+            z-index: 1000;
+            box-shadow: 4px 0 20px rgba(0,0,0,0.1);
+            overflow-y: auto;
+        }
+
+        .sidebar-header {
+            padding: 0 30px 30px;
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+            margin-bottom: 20px;
+        }
+
+        .sidebar-logo {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            font-size: 1.5rem;
+            font-weight: 700;
+            margin-bottom: 8px;
+        }
+
+        .sidebar-logo i {
+            color: #fbbf24;
+            font-size: 2rem;
+        }
+
+        .sidebar-subtitle {
+            font-size: 0.875rem;
+            opacity: 0.8;
+            margin-left: 42px;
+        }
+
+        .sidebar-menu {
+            list-style: none;
+        }
+
+        .sidebar-menu li {
+            margin: 4px 0;
+        }
+
+        .sidebar-menu a {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 14px 30px;
+            color: rgba(255,255,255,0.8);
+            text-decoration: none;
+            transition: all 0.3s ease;
+            border-left: 4px solid transparent;
+        }
+
+        .sidebar-menu a:hover,
+        .sidebar-menu a.active {
+            background: rgba(255,255,255,0.1);
+            color: white;
+            border-left-color: #fbbf24;
+        }
+
+        .sidebar-menu i {
+            width: 20px;
+            font-size: 1.1rem;
+        }
+
+        /* Main Content */
+        .main-content {
+            flex: 1;
+            margin-left: 200px;
+            min-height: 100vh;
+        }
+
+        /* Header */
+        .top-header {
+            background: white;
+            padding: 20px 40px;
+            border-bottom: 1px solid #e2e8f0;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .header-left {
+            display: flex;
+            align-items: center;
+            gap: 20px;
+        }
+
+        .header-title {
+            font-size: 1.5rem;
+            font-weight: 600;
+            color: #1e293b;
+        }
+
+        .header-subtitle {
+            font-size: 0.875rem;
+            color: #64748b;
+        }
+
+        .header-right {
+            display: flex;
+            align-items: center;
+            gap: 20px;
+        }
+
+        .status-indicators {
+            display: flex;
+            gap: 15px;
+        }
+
+        .status-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.875rem;
+            color: #64748b;
+        }
+
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #10b981;
+        }
+
+        .status-dot.warning {
+            background: #f59e0b;
+        }
+
+        .status-dot.danger {
+            background: #ef4444;
+        }
+
+        .user-profile {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 8px 16px;
+            background: #f8fafc;
+            border-radius: 12px;
+            border: 1px solid #e2e8f0;
+        }
+
+        .user-avatar {
+            width: 40px;
+            height: 40px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-weight: 600;
+        }
+
+        .user-info h4 {
+            font-size: 0.875rem;
+            font-weight: 600;
+            color: #1e293b;
+            margin: 0;
+        }
+
+        .user-info p {
+            font-size: 0.75rem;
+            color: #64748b;
+            margin: 0;
+        }
+
+        /* Dashboard Content */
+        .dashboard-content {
+            padding: 40px;
+        }
+
+        .dashboard-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+            gap: 24px;
+            margin-bottom: 40px;
+        }
+
+        .stats-card {
+            background: white;
+            border-radius: 16px;
+            padding: 24px;
+            box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1), 0 2px 4px -1px rgba(0,0,0,0.06);
+            border: 1px solid #e2e8f0;
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .stats-card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 10px 25px -3px rgba(0,0,0,0.1), 0 4px 6px -2px rgba(0,0,0,0.05);
+        }
+
+        .stats-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 4px;
+            background: linear-gradient(90deg, #3b82f6, #1d4ed8);
+        }
+
+        .stats-card.fatigue::before {
+            background: linear-gradient(90deg, #10b981, #059669);
+        }
+
+        .stats-card.alerts::before {
+            background: linear-gradient(90deg, #f59e0b, #d97706);
+        }
+
+        .stats-card.trip::before {
+            background: linear-gradient(90deg, #8b5cf6, #7c3aed);
+        }
+
+        .card-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 20px;
+        }
+
+        .card-title {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            font-size: 1.125rem;
+            font-weight: 600;
+            color: #1e293b;
+            margin: 0;
+        }
+
+        .card-icon {
+            width: 48px;
+            height: 48px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.25rem;
+        }
+
+        .card-icon.primary {
+            background: linear-gradient(135deg, #dbeafe 0%, #bfdbfe 100%);
+            color: #1d4ed8;
+        }
+
+        .card-icon.success {
+            background: linear-gradient(135deg, #dcfce7 0%, #bbf7d0 100%);
+            color: #059669;
+        }
+
+        .card-icon.warning {
+            background: linear-gradient(135deg, #fef3c7 0%, #fde68a 100%);
+            color: #d97706;
+        }
+
+        .card-icon.purple {
+            background: linear-gradient(135deg, #f3e8ff 0%, #e9d5ff 100%);
+            color: #7c3aed;
+        }
+
+        .fatigue-score {
+            font-size: 2.5rem;
+            font-weight: 700;
+            color: #059669;
+            margin-bottom: 8px;
+        }
+
+        .fatigue-score.danger {
+            color: #dc2626;
+        }
+
+        .fatigue-score.warning {
+            color: #d97706;
+        }
+
+        .progress-bar {
+            width: 100%;
+            height: 8px;
+            background: #e2e8f0;
+            border-radius: 4px;
+            overflow: hidden;
+            margin: 12px 0;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #10b981, #059669);
+            border-radius: 4px;
+            transition: width 0.3s ease;
+        }
+
+        .progress-fill.danger {
+            background: linear-gradient(90deg, #ef4444, #dc2626);
+        }
+
+        .progress-fill.warning {
+            background: linear-gradient(90deg, #f59e0b, #d97706);
+        }
+
+        .card-content p {
+            margin: 8px 0;
+            font-size: 0.875rem;
+            color: #64748b;
+        }
+
+        .card-content strong {
+            color: #1e293b;
+        }
+
+        .status-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        .status-badge.active {
+            background: #dcfce7;
+            color: #166534;
+        }
+
+        .status-badge.inactive {
+            background: #fee2e2;
+            color: #991b1b;
+        }
+
+        .toggle-btn {
+            background: none;
+            border: none;
+            color: #64748b;
+            font-size: 1.1rem;
+            cursor: pointer;
+            padding: 8px;
+            border-radius: 6px;
+            transition: all 0.2s ease;
+        }
+
+        .toggle-btn:hover {
+            background: #f1f5f9;
+            color: #1d4ed8;
+        }
+
+        /* Map Card */
+        #map {
+            height: 280px;
+            width: 100%;
+            border-radius: 12px;
+            border: 1px solid #e2e8f0;
+            transition: height 0.3s ease;
+        }
+
+        #map.expanded {
+            height: 500px;
+        }
+
+        /* Camera Section */
+        .camera-section {
+            background: white;
+            border-radius: 16px;
+            padding: 32px;
+            box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1), 0 2px 4px -1px rgba(0,0,0,0.06);
+            border: 1px solid #e2e8f0;
+            margin-top: 24px;
+        }
+
+        .camera-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 24px;
+        }
+
+        .camera-title {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            font-size: 1.25rem;
+            font-weight: 600;
+            color: #1e293b;
+        }
+
+        .camera-status {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 12px;
+            background: #dcfce7;
+            color: #166534;
+            border-radius: 20px;
+            font-size: 0.75rem;
+            font-weight: 600;
+        }
+
+        .camera-feed {
+            position: relative;
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);
+        }
+
+        video {
+            width: 100%;
+            display: block;
+        }
+
+        .camera-overlay {
+            position: absolute;
+            top: 16px;
+            right: 16px;
+            background: rgba(0,0,0,0.8);
+            color: white;
+            padding: 8px 12px;
+            border-radius: 20px;
+            font-size: 0.75rem;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .camera-info {
+            margin-top: 16px;
+            text-align: center;
+        }
+
+        .camera-info small {
+            color: #64748b;
+            font-size: 0.875rem;
+        }
+
+        /* Alerts */
+        .alert-section {
+            position: fixed;
+            top: 100px;
+            right: 40px;
+            z-index: 1000;
+            max-width: 400px;
+        }
+
+        .alert-box {
+            background: white;
+            border: 1px solid #e2e8f0;
+            border-radius: 12px;
+            padding: 16px 20px;
+            margin-bottom: 12px;
+            box-shadow: 0 10px 25px -5px rgba(0,0,0,0.1), 0 4px 6px -2px rgba(0,0,0,0.05);
+            display: none;
+            animation: slideIn 0.3s ease-out;
+            border-left: 4px solid #f59e0b;
+        }
+
+        .alert-box.fatigue-alert {
+            border-left-color: #ef4444;
+            background: #fef2f2;
+        }
+
+        .alert-box.hotspot-alert {
+            border-left-color: #3b82f6;
+            background: #eff6ff;
+        }
+
+        .alert-content {
+            display: flex;
+            align-items: flex-start;
+            gap: 12px;
+        }
+
+        .alert-icon {
+            flex-shrink: 0;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.875rem;
+        }
+
+        .alert-icon.warning {
+            background: #fef3c7;
+            color: #d97706;
+        }
+
+        .alert-icon.danger {
+            background: #fee2e2;
+            color: #dc2626;
+        }
+
+        .alert-icon.info {
+            background: #dbeafe;
+            color: #2563eb;
+        }
+
+        .alert-text {
+            flex: 1;
+        }
+
+        .alert-text strong {
+            display: block;
+            font-size: 0.875rem;
+            font-weight: 600;
+            color: #1e293b;
+            margin-bottom: 2px;
+        }
+
+        .alert-text small {
+            color: #64748b;
+            font-size: 0.75rem;
+        }
+
+        @keyframes slideIn {
+            from {
+                transform: translateX(100%);
+                opacity: 0;
+            }
+            to {
+                transform: translateX(0);
+                opacity: 1;
+            }
+        }
+
+        /* Logout */
+        .logout-section {
+            text-align: center;
+            margin-top: 40px;
+            padding-top: 32px;
+            border-top: 1px solid #e2e8f0;
+        }
+
+        .logout-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+            color: white;
+            padding: 12px 24px;
+            text-decoration: none;
+            border-radius: 12px;
+            font-weight: 600;
+            font-size: 0.875rem;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 6px -1px rgba(239, 68, 68, 0.2);
+        }
+
+        .logout-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 12px -2px rgba(239, 68, 68, 0.3);
+            color: white;
+        }
+
+        /* Mobile Responsive */
+        @media (max-width: 1024px) {
+            .sidebar {
+                transform: translateX(-100%);
+                transition: transform 0.3s ease;
+            }
+
+            .sidebar.open {
+                transform: translateX(0);
+            }
+
+            .main-content {
+                margin-left: 0;
+            }
+
+            .dashboard-content {
+                padding: 20px;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .top-header {
+                padding: 16px 20px;
+                flex-direction: column;
+                gap: 16px;
+                align-items: flex-start;
+            }
+
+            .header-right {
+                width: 100%;
+                justify-content: space-between;
+            }
+
+            .dashboard-grid {
+                grid-template-columns: 1fr;
+                gap: 16px;
+            }
+
+            .stats-card {
+                padding: 20px;
+            }
+
+            .camera-section {
+                padding: 20px;
+            }
+
+            .alert-section {
+                left: 20px;
+                right: 20px;
+                top: 80px;
+            }
+        }
+
+        /* Loading Animation */
+        .loading {
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            border: 3px solid rgba(59, 130, 246, 0.3);
+            border-radius: 50%;
+            border-top-color: #3b82f6;
+            animation: spin 1s ease-in-out infinite;
+        }
+
+        @keyframes spin {
+            to {
+                transform: rotate(360deg);
+            }
+        }
+
+        /* Restart Button */
+        .restart-btn {
+            background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+            color: white;
+            border: none;
+            padding: 12px 20px;
+            border-radius: 12px;
+            font-weight: 600;
+            font-size: 0.875rem;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 6px -1px rgba(245, 158, 11, 0.2);
+            margin-bottom: 12px;
+        }
+
+        .restart-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 12px -2px rgba(245, 158, 11, 0.3);
+        }
+
+        .restart-btn i {
+            margin-right: 8px;
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+</head>
+<body data-lat="{{ driver.latitude }}" data-lng="{{ driver.longitude }}">
+    <div class="dashboard-wrapper">
+        <!-- Sidebar -->
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <div class="sidebar-logo">
+                    <i class="fas fa-taxi"></i>
+                    <span>TaxiMonitor</span>
+                </div>
+                <p class="sidebar-subtitle">Driver Safety System</p>
+            </div>
+
+            <ul class="sidebar-menu">
+                <li><a href="#" class="active"><i class="fas fa-tachometer-alt"></i> Dashboard</a></li>
+            </ul>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <!-- Top Header -->
+            <header class="top-header">
+                <div class="header-left">
+                    <h1 class="header-title">Driver Dashboard</h1>
+                    <p class="header-subtitle">Real-time monitoring & safety alerts</p>
+                </div>
+
+                <div class="header-right">
+                    <div class="status-indicators">
+                        <div class="status-item">
+                            <span class="status-dot"></span>
+                            <span>Online</span>
+                        </div>
+                        <div class="status-item">
+                            <span class="status-dot warning"></span>
+                            <span>Camera Active</span>
+                        </div>
+                    </div>
+
+                    <div class="user-profile">
+                        <div class="user-avatar">{{ driver.username[0].upper() }}</div>
+                        <div class="user-info">
+                            <h4>{{ driver.username }}</h4>
+                            <p>{{ driver.route }}</p>
+                        </div>
+                    </div>
+                </div>
+            </header>
+
+            <!-- Dashboard Content -->
+            <div class="dashboard-content">
+                <!-- Alerts Container -->
+                <div class="alert-section" id="alerts-container">
+                    <button id="restart-btn" class="restart-btn" style="display: none;">
+                        <i class="fas fa-redo"></i> Restart Alert
+                    </button>
+                </div>
+
+                <!-- Stats Grid -->
+                <div class="dashboard-grid">
+                    <!-- Driver Statistics Card -->
+                    <div class="stats-card fatigue">
+                        <div class="card-header">
+                            <h3 class="card-title">
+                                <div class="card-icon success">
+                                    <i class="fas fa-chart-line"></i>
+                                </div>
+                                Driver Statistics
+                            </h3>
+                        </div>
+
+                        <div class="fatigue-score" id="fatigue-score-display">
+                            <span class="fatigue-score">{{ driver.fatigue_score }}</span>
+                        </div>
+
+                        <div class="progress-bar">
+                            <div class="progress-fill" id="fatigue-progress" style="width: {{ driver.fatigue_score }}%"></div>
+                        </div>
+
+                        <div class="card-content">
+                            <p><strong>Status:</strong> <span class="status-badge active">Active</span></p>
+                            <p><strong>Route:</strong> Route A</p>
+                            <p style="margin-top: 10px;"><strong>Working Hours:</strong> <span id="working-hours">8h 30m</span></p>
+                        </div>
+                    </div>
+
+                    <!-- Location Card -->
+                    <div class="stats-card" style="margin-top: 20px;">
+                        <div class="card-header">
+                            <h3 class="card-title">
+                                <div class="card-icon primary">
+                                    <i class="fas fa-map-marker-alt"></i>
+                                </div>
+                                Real-time Location
+                            </h3>
+                            <button id="toggle-map" class="toggle-btn" title="Expand Map">
+                                <i class="fas fa-expand"></i>
+                            </button>
+                        </div>
+
+                        <div id="map"></div>
+
+                        <div class="card-content">
+                            <p><strong>Current Position:</strong></p>
+                            <p id="current-pos" style="font-family: 'JetBrains Mono', monospace; font-size: 0.875rem; color: #3b82f6; margin: 4px 0;">Loading...</p>
+                            <p><strong>Last Update:</strong> <span id="last-update">Just now</span></p>
+                        </div>
+                    </div>
+
+                    <!-- Safety Alerts Card -->
+                    <div class="stats-card alerts">
+                        <div class="card-header">
+                            <h3 class="card-title">
+                                <div class="card-icon warning">
+                                    <i class="fas fa-exclamation-triangle"></i>
+                                </div>
+                                Safety Alerts
+                            </h3>
+                        </div>
+
+                        <div id="alerts-summary" class="card-content">
+                            <p><i class="fas fa-shield-alt" style="color: #10b981;"></i> No active alerts</p>
+                            <p><i class="fas fa-clock"></i> Last check: <span id="last-check">2 minutes ago</span></p>
+                        </div>
+                    </div>
+
+                    <!-- Trip Information Card -->
+                    <div class="stats-card trip">
+                        <div class="card-header">
+                            <h3 class="card-title">
+                                <div class="card-icon purple">
+                                    <i class="fas fa-route"></i>
+                                </div>
+                                Trip Information
+                            </h3>
+                        </div>
+
+                        <div class="card-content">
+                            <p><strong>Current Trip:</strong> Downtown → Airport</p>
+                            <p><strong>Distance:</strong> 15.2 km</p>
+                            <p><strong>ETA:</strong> 28 minutes</p>
+                            <p><strong>Fare:</strong> $45.50</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Camera Section -->
+                <section class="camera-section">
+                    <div class="camera-header">
+                        <h2 class="camera-title">
+                            <i class="fas fa-video"></i>
+                            Live Camera Feed
+                        </h2>
+                        <div class="camera-status">
+                            <i class="fas fa-circle"></i>
+                            Live
+                        </div>
+                    </div>
+
+                    <div class="camera-feed">
+                        <video id="video" autoplay></video>
+                        <div class="camera-overlay">
+                            <i class="fas fa-circle"></i>
+                            AI Active
+                        </div>
+                    </div>
+
+                    <canvas id="canvas" style="display:none;"></canvas>
+
+                    <div class="camera-info">
+                        <small>
+                            <i class="fas fa-info-circle"></i> AI-powered fatigue detection active
+                        </small>
+                        <button id="retry-camera-btn" class="restart-btn" style="display: none; margin-top: 10px;">
+                            <i class="fas fa-redo"></i> Retry Camera
+                        </button>
+                    </div>
+                </section>
+
+                <!-- Logout Section -->
+                <div class="logout-section">
+                    <a href="{{ url_for('logout') }}" class="logout-btn">
+                        <i class="fas fa-sign-out-alt"></i> Logout
+                    </a>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        let map;
+        let marker;
+        let currentLat = parseFloat(document.body.dataset.lat);
+        let currentLng = parseFloat(document.body.dataset.lng);
+
+        // Initialize Leaflet Map
+        function initMap() {
+            try {
+                const initialLocation = [currentLat, currentLng];
+
+                map = L.map('map').setView(initialLocation, 15);
+
+                L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                    attribution: '© OpenStreetMap contributors'
+                }).addTo(map);
+
+                marker = L.marker(initialLocation).addTo(map)
+                    .bindPopup('Current Location')
+                    .openPopup();
+
+                updateLocationDisplay(currentLat, currentLng);
+                startLocationSimulation();
+            } catch (error) {
+                console.error('Error initializing map:', error);
+                document.getElementById('map').innerHTML = '<div style="height: 100%; display: flex; align-items: center; justify-content: center; background: #f8f9fa; border: 2px dashed #dee2e6; color: #6c757d; font-size: 14px; border-radius: 8px;">Map failed to load. Please check your internet connection.</div>';
+            }
+        }
+
+        function updateLocationDisplay(lat, lng) {
+            document.getElementById('current-pos').textContent = lat.toFixed(6) + ', ' + lng.toFixed(6);
+        }
+
+        function startLocationSimulation() {
+            setInterval(function() {
+                // Simulate small movement (random walk)
+                const latChange = (Math.random() - 0.5) * 0.001; // Small latitude change
+                const lngChange = (Math.random() - 0.5) * 0.001; // Small longitude change
+
+                currentLat += latChange;
+                currentLng += lngChange;
+
+                const newPosition = [currentLat, currentLng];
+
+                if (marker && map) {
+                    marker.setLatLng(newPosition);
+                    map.panTo(newPosition);
+                    updateLocationDisplay(currentLat, currentLng);
+                }
+            }, 5000); // Update every 5 seconds
+        }
+
+        // Initialize map when page loads
+        document.addEventListener('DOMContentLoaded', initMap);
+
+        // Toggle map expansion
+        document.getElementById('toggle-map').addEventListener('click', function() {
+            const mapElement = document.getElementById('map');
+            const icon = this.querySelector('i');
+
+            if (mapElement.classList.contains('expanded')) {
+                mapElement.classList.remove('expanded');
+                icon.className = 'fas fa-expand';
+                this.title = 'Expand Map';
+            } else {
+                mapElement.classList.add('expanded');
+                icon.className = 'fas fa-compress';
+                this.title = 'Collapse Map';
+            }
+        });
+    </script>
+
+    <script src="{{ url_for('static', filename='js/script.js') }}"></script>
+</body>
+</html>
